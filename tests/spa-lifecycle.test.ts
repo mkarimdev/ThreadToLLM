@@ -260,6 +260,9 @@ describe('SPA Lifecycle Manager Seam (SPALifecycleManager)', () => {
       <div slot="actionRow">
         <shreddit-comment-action-row slot="actionRow"></shreddit-comment-action-row>
       </div>
+      <shreddit-comment thingid="t1_late_child" author="bob" depth="1">
+        <div slot="comment"><p>Child reply</p></div>
+      </shreddit-comment>
     `;
     document.body.appendChild(post);
     document.body.appendChild(comment);
@@ -290,5 +293,51 @@ describe('SPA Lifecycle Manager Seam (SPALifecycleManager)', () => {
     expect(actionRow.querySelector('.thread-to-llm-comment-action')).toBeNull();
 
     manager.stop();
+  });
+
+  it('relocates comment action even when shadowRoot attaches after 1s lazy-hydration delay', async () => {
+    vi.useFakeTimers();
+    try {
+      const post = document.createElement('shreddit-post');
+      const comment = document.createElement('shreddit-comment');
+      comment.setAttribute('thingid', 't1_scroll_shadow');
+      comment.setAttribute('author', 'alice');
+      comment.innerHTML = `
+        <div slot="comment"><p>Scrolled comment</p></div>
+        <div slot="actionRow">
+          <shreddit-comment-action-row slot="actionRow"></shreddit-comment-action-row>
+        </div>
+        <shreddit-comment thingid="t1_scroll_child" author="bob" depth="1">
+          <div slot="comment"><p>Child reply</p></div>
+        </shreddit-comment>
+      `;
+      document.body.appendChild(post);
+      document.body.appendChild(comment);
+
+      const manager = new SPALifecycleManager({ root: document.body });
+      manager.start();
+
+      // Advance past the initial 1000ms retry window before Reddit lazily attaches shadowRoot
+      await vi.advanceTimersByTimeAsync(1200);
+
+      const actionRow = comment.querySelector('shreddit-comment-action-row')!;
+      const shadow = actionRow.attachShadow({ mode: 'open' });
+      shadow.innerHTML = `
+        <div class="comment-actions flex items-center max-h-2xl">
+          <div class="flex items-center max-h-2xl shrink">
+            <slot name="overflow"></slot>
+          </div>
+        </div>
+      `;
+
+      // Trigger scroll/viewport hydration pass
+      window.dispatchEvent(new Event('scroll'));
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(shadow.querySelector('.thread-to-llm-comment-action')).not.toBeNull();
+      manager.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

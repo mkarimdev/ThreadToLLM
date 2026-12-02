@@ -182,22 +182,18 @@ export class RedditAdapter implements PlatformAdapter {
     };
   }
 
-  public isOrphanedPrunedComment(
+  public hasSurvivingReplies(
     commentElement: Element,
     filterPipeline: FilterPipeline
   ): boolean {
-    const isSinglePruned = (el: Element): boolean => {
+    const isSurviving = (el: Element): boolean => {
       const node = this.extractCommentNode(el, '');
-      return filterPipeline.isPruned(node);
+      return !filterPipeline.isPruned(node);
     };
-
-    if (!isSinglePruned(commentElement)) {
-      return false;
-    }
 
     const nested = Array.from(commentElement.querySelectorAll('shreddit-comment'));
     if (nested.length > 0) {
-      return !nested.some((child) => !isSinglePruned(child));
+      return nested.some(isSurviving);
     }
 
     const getDepth = (el: Element): number => parseInt(el.getAttribute('depth') || '0', 10) || 0;
@@ -207,13 +203,13 @@ export class RedditAdapter implements PlatformAdapter {
       if (getDepth(sibling) <= rootDepth) {
         break;
       }
-      if (!isSinglePruned(sibling)) {
-        return false;
+      if (isSurviving(sibling)) {
+        return true;
       }
       sibling = sibling.nextElementSibling;
     }
 
-    return true;
+    return false;
   }
 
   private extractCommentTree(

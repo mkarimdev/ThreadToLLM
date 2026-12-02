@@ -23,9 +23,9 @@ export interface PlatformAdapter {
   ): ThreadDocument;
 
   /**
-   * Returns true if commentElement is a pruned (deleted/bot) leaf with no surviving replies.
+   * Returns true if commentElement has at least one surviving (non-pruned) child reply.
    */
-  isOrphanedPrunedComment?(
+  hasSurvivingReplies?(
     commentElement: Element,
     filterPipeline: FilterPipeline
   ): boolean;

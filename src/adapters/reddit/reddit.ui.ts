@@ -122,7 +122,10 @@ export class RedditUI implements PlatformUI {
         '[slot="actionRow"], [slot="action-row"], [slot="actions"]'
       );
 
-    if (this.adapter.isOrphanedPrunedComment?.(commentElement, this.filterPipeline)) {
+    if (
+      this.adapter.hasSurvivingReplies &&
+      !this.adapter.hasSurvivingReplies(commentElement, this.filterPipeline)
+    ) {
       this.unmountCommentAction(commentElement);
       return null;
     }

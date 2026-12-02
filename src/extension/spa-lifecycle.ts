@@ -22,8 +22,11 @@ export class SPALifecycleManager {
   private readonly ui: PlatformUI;
   private readonly root: Node;
   private observer: MutationObserver | null = null;
+  private intersectionObserver: IntersectionObserver | null = null;
   private lastUrl: string = '';
   private onPopStateBound: (() => void) | null = null;
+  private onScrollBound: (() => void) | null = null;
+  private scrollThrottleTimer: ReturnType<typeof setTimeout> | null = null;
   private shadowRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private shadowRetryAttempts: number = 0;
 
@@ -41,6 +44,17 @@ export class SPALifecycleManager {
       this.lastUrl = window.location?.href ?? '';
       this.onPopStateBound = () => this.injectAll();
       window.addEventListener('popstate', this.onPopStateBound);
+
+      this.onScrollBound = () => this.scheduleScrollHydrationCheck();
+      window.addEventListener('scroll', this.onScrollBound, { passive: true });
+    }
+
+    if (typeof IntersectionObserver !== 'undefined') {
+      this.intersectionObserver = new IntersectionObserver((entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          this.injectAll();
+        }
+      });
     }
 
     // Initial pass over existing posts
@@ -68,6 +82,21 @@ export class SPALifecycleManager {
     if (this.onPopStateBound && typeof window !== 'undefined') {
       window.removeEventListener('popstate', this.onPopStateBound);
       this.onPopStateBound = null;
+    }
+
+    if (this.onScrollBound && typeof window !== 'undefined') {
+      window.removeEventListener('scroll', this.onScrollBound);
+      this.onScrollBound = null;
+    }
+
+    if (this.scrollThrottleTimer !== null) {
+      clearTimeout(this.scrollThrottleTimer);
+      this.scrollThrottleTimer = null;
+    }
+
+    if (this.intersectionObserver) {
+      this.intersectionObserver.disconnect();
+      this.intersectionObserver = null;
     }
 
     if (this.shadowRetryTimer !== null) {
@@ -126,10 +155,14 @@ export class SPALifecycleManager {
 
   private schedulePendingShadowUpgrade(elementRoot: Element | Document): void {
     const rows = Array.from(elementRoot.querySelectorAll('shreddit-comment-action-row'));
-    const hasPendingShadow = rows.some((row) => !row.shadowRoot);
-    if (!hasPendingShadow) {
+    const pendingRows = rows.filter((row) => !row.shadowRoot);
+    if (pendingRows.length === 0) {
       this.shadowRetryAttempts = 0;
       return;
+    }
+
+    if (this.intersectionObserver) {
+      pendingRows.forEach((row) => this.intersectionObserver!.observe(row));
     }
 
     if (this.shadowRetryTimer !== null || this.shadowRetryAttempts >= MAX_SHADOW_RETRY_ATTEMPTS) {
@@ -139,6 +172,17 @@ export class SPALifecycleManager {
     this.shadowRetryAttempts++;
     this.shadowRetryTimer = setTimeout(() => {
       this.shadowRetryTimer = null;
+      this.injectAll();
+    }, SHADOW_RETRY_INTERVAL_MS);
+  }
+
+  private scheduleScrollHydrationCheck(): void {
+    if (this.scrollThrottleTimer !== null || !this.ui.mountCommentAction) {
+      return;
+    }
+
+    this.scrollThrottleTimer = setTimeout(() => {
+      this.scrollThrottleTimer = null;
       this.injectAll();
     }, SHADOW_RETRY_INTERVAL_MS);
   }

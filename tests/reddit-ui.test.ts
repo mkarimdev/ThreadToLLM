@@ -593,14 +593,18 @@ describe('RedditUI', () => {
       expect(actionRow.shadowRoot!.querySelectorAll('.thread-to-llm-comment-action')).toHaveLength(1);
     });
 
-    it('hides the button on dead leaf comments but shows it on deleted parents with surviving replies', () => {
+    it('hides the button on all leaf comments (including alive, dead, and bot leaves) but shows it on parents with surviving replies', () => {
       const root = buildCommentThreadDom();
       const ui = new RedditUI();
 
+      const aliveParent = root.querySelector('shreddit-comment[thingid="t1_alive"]') as HTMLElement;
+      const aliveLeaf = root.querySelector('shreddit-comment[thingid="t1_leaf"]') as HTMLElement;
       const deadLeaf = root.querySelector('shreddit-comment[thingid="t1_dead_leaf"]') as HTMLElement;
       const botLeaf = root.querySelector('shreddit-comment[thingid="t1_bot_leaf"]') as HTMLElement;
       const deletedWithChild = root.querySelector('shreddit-comment[thingid="t1_deleted_with_child"]') as HTMLElement;
 
+      expect(ui.mountCommentAction(aliveParent, root)).not.toBeNull();
+      expect(ui.mountCommentAction(aliveLeaf, root)).toBeNull();
       expect(ui.mountCommentAction(deadLeaf, root)).toBeNull();
       expect(ui.mountCommentAction(botLeaf, root)).toBeNull();
       expect(ui.mountCommentAction(deletedWithChild, root)).not.toBeNull();
@@ -612,10 +616,10 @@ describe('RedditUI', () => {
       const ui = new RedditUI({ clipboard: mockClipboard });
 
       const aliveComment = root.querySelector('shreddit-comment[thingid="t1_alive"]') as HTMLElement;
-      const leafComment = root.querySelector('shreddit-comment[thingid="t1_leaf"]') as HTMLElement;
+      const deletedWithChild = root.querySelector('shreddit-comment[thingid="t1_deleted_with_child"]') as HTMLElement;
 
       const parentBtn = ui.mountCommentAction(aliveComment, root)!;
-      const leafBtn = ui.mountCommentAction(leafComment, root)!;
+      const deletedParentBtn = ui.mountCommentAction(deletedWithChild, root)!;
 
       parentBtn.click();
       await vi.waitFor(() =>
@@ -631,16 +635,17 @@ describe('RedditUI', () => {
       expect(parentMd).toContain('  - **[+2] bob**: Leaf reply');
       expect(parentMd).not.toContain('Surviving human reply');
 
-      leafBtn.click();
+      deletedParentBtn.click();
       await vi.waitFor(() =>
-        expect(leafBtn.querySelector('.thread-to-llm-label')?.textContent).toBe(
-          'Copied 1 comment!'
+        expect(deletedParentBtn.querySelector('.thread-to-llm-label')?.textContent).toBe(
+          'Copied 2 comments!'
         )
       );
 
-      const leafMd = mockClipboard.writeText.mock.calls[1][0];
-      expect(leafMd).toContain('- **[+2] bob**: Leaf reply');
-      expect(leafMd).not.toContain('Alive parent');
+      const deletedParentMd = mockClipboard.writeText.mock.calls[1][0];
+      expect(deletedParentMd).toContain('- **[+1] [deleted]**: [deleted]');
+      expect(deletedParentMd).toContain('  - **[+4] carol**: Surviving human reply');
+      expect(deletedParentMd).not.toContain('Alive parent');
     });
   });
 });
