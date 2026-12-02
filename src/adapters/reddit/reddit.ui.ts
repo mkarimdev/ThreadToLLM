@@ -6,7 +6,11 @@
 import { PlatformAdapter } from '../adapter.interface';
 import { PlatformUI } from '../ui.interface';
 import { RedditAdapter, findThreadRoot } from './reddit.adapter';
-import { FEED_CONTAINER_SELECTOR, THREAD_MODAL_SELECTOR } from './reddit.selectors';
+import {
+  COMMENT_ACTION_ROW_SLOT_SELECTOR,
+  FEED_CONTAINER_SELECTOR,
+  THREAD_MODAL_SELECTOR,
+} from './reddit.selectors';
 import { countComments, FilterPipeline, MarkdownSerializer, ThreadDocument } from '../../core';
 
 export interface ClipboardService {
@@ -117,10 +121,7 @@ export class RedditUI implements PlatformUI {
     const actionRow = this.findOwnCommentElement(commentElement, 'shreddit-comment-action-row');
     const fallbackContainer =
       actionRow ??
-      this.findOwnCommentElement(
-        commentElement,
-        '[slot="actionRow"], [slot="action-row"], [slot="actions"]'
-      );
+      this.findOwnCommentElement(commentElement, COMMENT_ACTION_ROW_SLOT_SELECTOR);
 
     if (
       this.adapter.hasSurvivingReplies &&

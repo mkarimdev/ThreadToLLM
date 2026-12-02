@@ -13,7 +13,7 @@ import {
   extractCommentSubtree,
 } from '../../core';
 import { PlatformAdapter } from '../adapter.interface';
-import { THREAD_MODAL_SELECTOR } from './reddit.selectors';
+import { IGNORED_COMMENT_SLOTS, THREAD_MODAL_SELECTOR } from './reddit.selectors';
 import { domToMarkdown } from './rich-text';
 
 const COMMENT_TREE_SCOPE = '#comment-tree, [id*="comment-tree"]';
@@ -357,20 +357,7 @@ export class RedditAdapter implements PlatformAdapter {
     let curr: Element | null = mediaEl;
     while (curr && curr !== commentEl) {
       const slot = curr.getAttribute('slot');
-      if (
-        slot === 'avatar' ||
-        slot === 'authorAvatar' ||
-        slot === 'commentAvatar' ||
-        slot === 'authorName' ||
-        slot === 'author' ||
-        slot === 'commentMeta' ||
-        slot === 'flair' ||
-        slot === 'user-icon' ||
-        slot === 'credit-bar' ||
-        slot === 'action-row' ||
-        slot === 'actionRow' ||
-        slot === 'actions'
-      ) {
+      if (slot && IGNORED_COMMENT_SLOTS.has(slot)) {
         return true;
       }
 
