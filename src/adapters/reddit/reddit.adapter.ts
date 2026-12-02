@@ -58,7 +58,7 @@ export class RedditAdapter implements PlatformAdapter {
         }
       }
 
-      if (this.hasUnclickedPaginationButton(domRoot)) {
+      if (this.hasUnclickedPaginationTrigger(domRoot)) {
         return true;
       }
     } catch {
@@ -100,16 +100,22 @@ export class RedditAdapter implements PlatformAdapter {
     return bundleName.includes('comment') || bundleName.includes('repl');
   }
 
-  private hasUnclickedPaginationButton(domRoot: HTMLElement | Document | Element): boolean {
-    for (const btn of Array.from(domRoot.querySelectorAll('button, [role="button"]'))) {
-      if (this.isGlobalPageWidget(btn)) {
+  private hasUnclickedPaginationTrigger(domRoot: HTMLElement | Document | Element): boolean {
+    for (const trigger of Array.from(
+      domRoot.querySelectorAll('button, [role="button"], a[slot="more-comments-permalink"]')
+    )) {
+      if (this.isGlobalPageWidget(trigger)) {
         continue;
       }
-      if (!btn.closest(`${COMMENT_TREE_SCOPE}, shreddit-comment-tree-action, shreddit-comment`)) {
+      if (!trigger.closest(`${COMMENT_TREE_SCOPE}, shreddit-comment-tree-action, shreddit-comment`)) {
         continue;
       }
 
-      const label = `${btn.textContent || ''} ${btn.getAttribute('aria-label') || ''}`;
+      if (trigger.matches('a[slot="more-comments-permalink"]')) {
+        return true;
+      }
+
+      const label = `${trigger.textContent || ''} ${trigger.getAttribute('aria-label') || ''}`;
       if (MORE_COMMENTS_LABEL.test(label)) {
         return true;
       }
@@ -354,12 +360,15 @@ export class RedditAdapter implements PlatformAdapter {
       if (
         slot === 'avatar' ||
         slot === 'authorAvatar' ||
+        slot === 'commentAvatar' ||
         slot === 'authorName' ||
         slot === 'author' ||
+        slot === 'commentMeta' ||
         slot === 'flair' ||
         slot === 'user-icon' ||
         slot === 'credit-bar' ||
         slot === 'action-row' ||
+        slot === 'actionRow' ||
         slot === 'actions'
       ) {
         return true;

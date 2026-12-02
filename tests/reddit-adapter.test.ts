@@ -27,6 +27,7 @@ describe('RedditAdapter', () => {
   let commentTreeScopedAsyncLoaderFixture: HTMLDivElement;
   let commentChildLoaderFixture: HTMLDivElement;
   let unclickedPaginationButtonFixture: HTMLDivElement;
+  let moreCommentsPermalinkFixture: HTMLDivElement;
   let commentMemeOnlyFixture: HTMLDivElement;
   let commentTextAndMediaFixture: HTMLDivElement;
   let commentWithAvatarFixture: HTMLDivElement;
@@ -34,6 +35,7 @@ describe('RedditAdapter', () => {
   let commentMediaTreeIsolationFixture: HTMLDivElement;
   let commentMultipleMediaFixture: HTMLDivElement;
   let commentActionRowIconsFixture: HTMLDivElement;
+  let commentCamelCaseSlotsFixture: HTMLDivElement;
   let modalOverlayFixture: HTMLDivElement;
   let partialThreadFixture: HTMLDivElement;
   let fullyExpandedFixture: HTMLDivElement;
@@ -501,6 +503,40 @@ describe('RedditAdapter', () => {
         </faceplate-modal>
       </shreddit-app>
     `;
+
+    moreCommentsPermalinkFixture = document.createElement('div');
+    moreCommentsPermalinkFixture.innerHTML = `
+      <shreddit-post id="t3_more_permalink" post-title="Post with collapsed branch link" author="alice" permalink="/r/test/comments/more_permalink" comment-count="1">
+      </shreddit-post>
+      <shreddit-comment-tree id="comment-tree">
+        <shreddit-comment thingid="c1" author="bob" score="5" depth="0">
+          <div slot="comment"><p>Parent comment</p></div>
+          <a slot="more-comments-permalink" class="more-comments-link" href="/r/test/comments/more_permalink/comment/c1/">More replies</a>
+        </shreddit-comment>
+      </shreddit-comment-tree>
+    `;
+
+    commentCamelCaseSlotsFixture = document.createElement('div');
+    commentCamelCaseSlotsFixture.innerHTML = `
+      <shreddit-post id="t3_camel_slots" post-title="Post with camelCase comment slots" author="alice" permalink="/r/test/comments/camel_slots" comment-count="1">
+      </shreddit-post>
+      <shreddit-comment-tree id="comment-tree">
+        <shreddit-comment thingid="c1" author="bob" score="5" depth="0">
+          <div slot="commentAvatar">
+            <span><img src="https://www.redditstatic.com/avatars/defaults/v2/avatar_default_0.png" alt="u/bob" /></span>
+          </div>
+          <div slot="commentMeta">
+            <span><img src="https://i.redd.it/top-commenter-badge.png" alt="Profile Badge for the Achievement Top 1% Commenter" /></span>
+          </div>
+          <div slot="comment">
+            <div class="md"><p>Actual comment text.</p></div>
+          </div>
+          <div slot="actionRow">
+            <span><img src="https://example.com/award-action.png" alt="Award" /></span>
+          </div>
+        </shreddit-comment>
+      </shreddit-comment-tree>
+    `;
   });
 
   describe('Post metadata extraction', () => {
@@ -693,6 +729,13 @@ describe('RedditAdapter', () => {
       expect(doc.metadata.isPartiallyLoaded).toBe(true);
     });
 
+    it('flags an unclicked a[slot="more-comments-permalink"] link inside the comment tree', () => {
+      const doc = adapter.extract(moreCommentsPermalinkFixture);
+
+      expect(doc.metadata.extractedCount).toBe(1);
+      expect(doc.metadata.isPartiallyLoaded).toBe(true);
+    });
+
     it('flags an unexpanded subtree even when the host-count gap is small', () => {
       const doc = adapter.extract(smallCountDiscrepancyWithTriggerFixture);
 
@@ -791,6 +834,16 @@ describe('RedditAdapter', () => {
       expect(doc.comments[0].content).toBe('Comment body text.');
       expect(doc.comments[0].content).not.toContain('upvote.svg');
       expect(doc.comments[0].content).not.toContain('share.svg');
+    });
+
+    it('ignores media inside camelCase comment slots (actionRow, commentAvatar, commentMeta)', () => {
+      const doc = adapter.extract(commentCamelCaseSlotsFixture);
+
+      expect(doc.comments).toHaveLength(1);
+      expect(doc.comments[0].content).toBe('Actual comment text.');
+      expect(doc.comments[0].content).not.toContain('avatar_default_0.png');
+      expect(doc.comments[0].content).not.toContain('top-commenter-badge.png');
+      expect(doc.comments[0].content).not.toContain('award-action.png');
     });
   });
 
