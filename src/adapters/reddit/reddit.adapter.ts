@@ -3,7 +3,15 @@
  * Client-side DOM extraction adapter for Modern Reddit custom elements (<shreddit-post>, <shreddit-comment>) (ADR-0001, ADR-0004, ADR-0006).
  */
 
-import { ThreadDocument, ThreadMetadata, OriginalPost, CommentNode, countComments } from '../../core';
+import {
+  ThreadDocument,
+  ThreadMetadata,
+  OriginalPost,
+  CommentNode,
+  FilterPipeline,
+  countComments,
+  extractCommentSubtree,
+} from '../../core';
 import { PlatformAdapter } from '../adapter.interface';
 import { THREAD_MODAL_SELECTOR } from './reddit.selectors';
 import { domToMarkdown } from './rich-text';
@@ -148,6 +156,64 @@ export class RedditAdapter implements PlatformAdapter {
       originalPost,
       comments,
     };
+  }
+
+  public extractSubtree(
+    commentElement: Element,
+    domRoot: HTMLElement | Document | Element
+  ): ThreadDocument {
+    const commentId = commentElement.getAttribute('thingid') || commentElement.getAttribute('id');
+    if (!commentId) {
+      throw new Error('Failed to locate comment identifier on <shreddit-comment>');
+    }
+
+    const fullDoc = this.extract(domRoot);
+    const subtree = extractCommentSubtree(fullDoc, commentId);
+    if (!subtree) {
+      throw new Error(`Failed to locate comment subtree for ${commentId}`);
+    }
+
+    return {
+      ...subtree,
+      metadata: {
+        ...subtree.metadata,
+        isPartiallyLoaded: this.detectPartialLoad(commentElement),
+      },
+    };
+  }
+
+  public isOrphanedPrunedComment(
+    commentElement: Element,
+    filterPipeline: FilterPipeline
+  ): boolean {
+    const isSinglePruned = (el: Element): boolean => {
+      const node = this.extractCommentNode(el, '');
+      return filterPipeline.isPruned(node);
+    };
+
+    if (!isSinglePruned(commentElement)) {
+      return false;
+    }
+
+    const nested = Array.from(commentElement.querySelectorAll('shreddit-comment'));
+    if (nested.length > 0) {
+      return !nested.some((child) => !isSinglePruned(child));
+    }
+
+    const getDepth = (el: Element): number => parseInt(el.getAttribute('depth') || '0', 10) || 0;
+    const rootDepth = getDepth(commentElement);
+    let sibling = commentElement.nextElementSibling;
+    while (sibling && sibling.tagName.toLowerCase() === 'shreddit-comment') {
+      if (getDepth(sibling) <= rootDepth) {
+        break;
+      }
+      if (!isSinglePruned(sibling)) {
+        return false;
+      }
+      sibling = sibling.nextElementSibling;
+    }
+
+    return true;
   }
 
   private extractCommentTree(

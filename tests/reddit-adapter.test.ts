@@ -815,4 +815,44 @@ describe('RedditAdapter', () => {
       expect(doc.comments[0].replies[0].id).toBe('t1_modal_c1_1');
     });
   });
+
+  describe('extractSubtree', () => {
+    it('extracts a nested comment subtree with full OP context and scopes isPartiallyLoaded to the subtree', () => {
+      const container = document.createElement('div');
+      container.innerHTML = `
+        <shreddit-post id="t3_sub" post-title="Subtree Post" author="op_user" permalink="/r/test/comments/sub">
+          <div slot="text-body"><p>Full OP body.</p></div>
+        </shreddit-post>
+        <div id="comment-tree">
+          <shreddit-comment thingid="t1_target" author="alice" score="8" depth="0">
+            <div slot="comment"><p>Target comment</p></div>
+            <shreddit-comment thingid="t1_reply" author="bob" score="3" depth="1">
+              <div slot="comment"><p>Child reply</p></div>
+            </shreddit-comment>
+          </shreddit-comment>
+          <shreddit-comment thingid="t1_other" author="carol" score="4" depth="0">
+            <div slot="comment"><p>Sibling comment with unexpanded replies</p></div>
+            <shreddit-more-comments></shreddit-more-comments>
+          </shreddit-comment>
+        </div>
+      `;
+
+      const targetEl = container.querySelector('shreddit-comment[thingid="t1_target"]')!;
+      const doc = adapter.extractSubtree(targetEl, container);
+
+      expect(doc.originalPost.content).toBe('Full OP body.');
+      expect(doc.metadata.scope).toBe('comment-subtree');
+      expect(doc.metadata.extractedCount).toBe(2);
+      expect(doc.metadata.isPartiallyLoaded).toBe(false);
+      expect(doc.comments).toHaveLength(1);
+      expect(doc.comments[0].id).toBe('t1_target');
+      expect(doc.comments[0].depth).toBe(0);
+      expect(doc.comments[0].replies).toHaveLength(1);
+      expect(doc.comments[0].replies[0].id).toBe('t1_reply');
+
+      const otherEl = container.querySelector('shreddit-comment[thingid="t1_other"]')!;
+      const otherDoc = adapter.extractSubtree(otherEl, container);
+      expect(otherDoc.metadata.isPartiallyLoaded).toBe(true);
+    });
+  });
 });

@@ -32,14 +32,14 @@ function isDeletedContent(content?: string): boolean {
  * not necessarily a deleted comment. A comment is deleted only if flagged as such
  * or if its content was purged/removed.
  */
-function isDeletedComment(comment: CommentNode): boolean {
+function isDeletedComment(comment: Pick<CommentNode, 'content' | 'isDeleted'>): boolean {
   return Boolean(comment.isDeleted || isDeletedContent(comment.content));
 }
 
 /**
  * Determines whether an author is a known bot or matches bot naming conventions.
  */
-function isBotComment(comment: CommentNode, customBots?: Set<string>): boolean {
+function isBotComment(comment: Pick<CommentNode, 'author'>, customBots?: Set<string>): boolean {
   if (!comment.author) {
     return false;
   }
@@ -48,6 +48,16 @@ function isBotComment(comment: CommentNode, customBots?: Set<string>): boolean {
     return true;
   }
   return DEFAULT_BOT_REGEX.test(author);
+}
+
+/**
+ * Returns true when a comment is noise (deleted/removed content or bot author).
+ */
+export function isPrunedComment(
+  comment: Pick<CommentNode, 'author' | 'content' | 'isDeleted'>,
+  customBots?: Set<string>
+): boolean {
+  return isDeletedComment(comment) || isBotComment(comment, customBots);
 }
 
 export class FilterPipeline {
@@ -61,12 +71,16 @@ export class FilterPipeline {
     }
   }
 
+  public isPruned(comment: Pick<CommentNode, 'author' | 'content' | 'isDeleted'>): boolean {
+    return isPrunedComment(comment, this.customBots);
+  }
+
   private filterCommentNode(comment: CommentNode, depth: number = 0): CommentNode | null {
     if (depth >= this.maxDepth) {
       return null;
     }
 
-    const isNoise = isBotComment(comment, this.customBots) || isDeletedComment(comment);
+    const isNoise = this.isPruned(comment);
 
     const filteredReplies: CommentNode[] = [];
     if (comment.replies && comment.replies.length > 0) {

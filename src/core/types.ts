@@ -19,6 +19,8 @@ export interface ThreadMetadata {
   extractedCount: number;
   /** Whether unhydrated or unexpanded comments remained when extraction occurred. */
   isPartiallyLoaded: boolean;
+  /** Optional scope indicator when only a single comment subtree was extracted. */
+  scope?: 'comment-subtree';
 }
 
 /**

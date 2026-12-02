@@ -4,7 +4,7 @@
  */
 
 import { PlatformUI, RedditUI } from '../adapters';
-import { isThreadPost } from './layout-detector';
+import { isThreadComment, isThreadPost } from './layout-detector';
 
 export interface SPALifecycleOptions {
   ui?: PlatformUI;
@@ -12,7 +12,9 @@ export interface SPALifecycleOptions {
 }
 
 const ACTION_BAR_SELECTORS = 'shreddit-post-action-bar, [slot="action-bar"], shreddit-post-share-button';
+const COMMENT_ACTION_ROW_SELECTORS = 'shreddit-comment-action-row, [slot="actionRow"]';
 const ACTION_BUTTON_SELECTOR = '.thread-to-llm-action';
+const COMMENT_BUTTON_SELECTOR = '.thread-to-llm-comment-action';
 
 export class SPALifecycleManager {
   private readonly ui: PlatformUI;
@@ -89,6 +91,24 @@ export class SPALifecycleManager {
       }
     });
 
+    if (this.ui.mountCommentAction) {
+      if (
+        'tagName' in elementRoot &&
+        (elementRoot as Element).tagName?.toLowerCase() === 'shreddit-comment'
+      ) {
+        if (this.mountCommentIfEligible(elementRoot as HTMLElement)) {
+          injectedCount++;
+        }
+      }
+
+      const comments = elementRoot.querySelectorAll<HTMLElement>('shreddit-comment');
+      comments.forEach((comment) => {
+        if (this.mountCommentIfEligible(comment)) {
+          injectedCount++;
+        }
+      });
+    }
+
     return injectedCount;
   }
 
@@ -109,12 +129,25 @@ export class SPALifecycleManager {
         }
 
         const el = node as HTMLElement;
-        if (el.classList?.contains('thread-to-llm-action') || el.closest?.(ACTION_BUTTON_SELECTOR)) {
+        if (
+          el.classList?.contains('thread-to-llm-action') ||
+          el.classList?.contains('thread-to-llm-comment-action') ||
+          el.closest?.(`${ACTION_BUTTON_SELECTOR}, ${COMMENT_BUTTON_SELECTOR}`)
+        ) {
           continue;
         }
 
-        if (el.tagName?.toLowerCase() === 'shreddit-post') {
+        const tagName = el.tagName?.toLowerCase();
+        if (tagName === 'shreddit-post') {
           this.mountIfEligible(el);
+        } else if (tagName === 'shreddit-comment') {
+          this.mountCommentIfEligible(el);
+          this.reevaluateAncestorComments(el);
+          if (typeof el.querySelectorAll === 'function') {
+            el.querySelectorAll<HTMLElement>('shreddit-comment').forEach((comment) =>
+              this.mountCommentIfEligible(comment)
+            );
+          }
         } else {
           // If a dedicated action bar container is added into an existing post, re-evaluate the parent post
           const isActionBarCandidate =
@@ -128,9 +161,28 @@ export class SPALifecycleManager {
             }
           }
 
+          if (this.ui.mountCommentAction) {
+            const isCommentActionRowCandidate =
+              (typeof el.matches === 'function' && el.matches(COMMENT_ACTION_ROW_SELECTORS)) ||
+              (typeof el.querySelector === 'function' &&
+                Boolean(el.querySelector(COMMENT_ACTION_ROW_SELECTORS)));
+
+            if (isCommentActionRowCandidate) {
+              const parentComment = el.closest?.('shreddit-comment') as HTMLElement | null;
+              if (parentComment) {
+                this.mountCommentIfEligible(parentComment);
+              }
+            }
+          }
+
           if (typeof el.querySelectorAll === 'function') {
             const nestedPosts = el.querySelectorAll<HTMLElement>('shreddit-post');
             nestedPosts.forEach((post) => this.mountIfEligible(post));
+
+            if (this.ui.mountCommentAction) {
+              const nestedComments = el.querySelectorAll<HTMLElement>('shreddit-comment');
+              nestedComments.forEach((comment) => this.mountCommentIfEligible(comment));
+            }
           }
         }
       }
@@ -148,6 +200,22 @@ export class SPALifecycleManager {
     return this.ui.mountAction(post);
   }
 
+  private reevaluateAncestorComments(comment: HTMLElement): void {
+    let ancestor = comment.parentElement?.closest('shreddit-comment') as HTMLElement | null;
+    while (ancestor) {
+      this.mountCommentIfEligible(ancestor);
+      ancestor = ancestor.parentElement?.closest('shreddit-comment') as HTMLElement | null;
+    }
+  }
+
+  private mountCommentIfEligible(comment: HTMLElement | null | undefined): HTMLElement | null {
+    if (!comment || !this.ui.mountCommentAction || !isThreadComment(comment, this.resolveDocument())) {
+      return null;
+    }
+
+    return this.ui.mountCommentAction(comment);
+  }
+
   /**
    * Removes Thread Actions left behind when a post is no longer a hydrated thread
    * (e.g. SPA navigation back to a feed route, or a recommendation rail hydration).
@@ -158,14 +226,21 @@ export class SPALifecycleManager {
     }
 
     const doc = this.resolveDocument();
-    (this.root as Element | Document)
-      .querySelectorAll<HTMLElement>(ACTION_BUTTON_SELECTOR)
-      .forEach((action) => {
-        const post = action.closest<HTMLElement>('shreddit-post');
-        if (!post || !isThreadPost(post, doc)) {
-          action.remove();
+    const elementRoot = this.root as Element | Document;
+    elementRoot.querySelectorAll<HTMLElement>(ACTION_BUTTON_SELECTOR).forEach((action) => {
+      const post = action.closest<HTMLElement>('shreddit-post');
+      if (!post || !isThreadPost(post, doc)) {
+        action.remove();
+      }
+    });
+
+    if (this.ui.unmountCommentAction) {
+      elementRoot.querySelectorAll<HTMLElement>('shreddit-comment').forEach((comment) => {
+        if (!isThreadComment(comment, doc)) {
+          this.ui.unmountCommentAction!(comment);
         }
       });
+    }
   }
 
   private resolveDocument(): Document | undefined {

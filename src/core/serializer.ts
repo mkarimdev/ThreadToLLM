@@ -113,6 +113,9 @@ export class MarkdownSerializer {
     if (doc.metadata.isPartiallyLoaded) {
       lines.push('isPartiallyLoaded: true');
     }
+    if (doc.metadata.scope) {
+      lines.push(`scope: ${formatYamlScalar(doc.metadata.scope)}`);
+    }
     lines.push('---');
 
     // Original Post

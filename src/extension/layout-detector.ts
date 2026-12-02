@@ -89,6 +89,11 @@ export function isThreadPost(post: HTMLElement | null | undefined, doc?: Documen
   return THREAD_ROUTE_PATTERN.test(location.pathname);
 }
 
+/**
+ * Returns true when `comment` resides within an eligible thread view or modal rather than a feed listing.
+ */
+export const isThreadComment = isThreadPost;
+
 function resolvePageType(post: HTMLElement, doc?: Document): string | null {
   const app = post.closest('shreddit-app') ?? doc?.querySelector('shreddit-app');
   if (!app) {

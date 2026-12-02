@@ -219,4 +219,34 @@ describe('SPA Lifecycle Manager Seam (SPALifecycleManager)', () => {
 
     manager.stop();
   });
+
+  it('mounts comment actions on existing and dynamically hydrated <shreddit-comment> elements', async () => {
+    const commentUi = {
+      mountAction: vi.fn(() => null),
+      mountCommentAction: vi.fn(() => null),
+    };
+
+    const post = document.createElement('shreddit-post');
+    const existingComment = document.createElement('shreddit-comment');
+    existingComment.setAttribute('thingid', 't1_existing');
+    document.body.appendChild(post);
+    document.body.appendChild(existingComment);
+
+    const manager = new SPALifecycleManager({ ui: commentUi, root: document.body });
+    manager.start();
+
+    expect(commentUi.mountCommentAction).toHaveBeenCalledTimes(1);
+    expect(commentUi.mountCommentAction).toHaveBeenCalledWith(existingComment);
+    commentUi.mountCommentAction.mockClear();
+
+    const lateComment = document.createElement('shreddit-comment');
+    lateComment.setAttribute('thingid', 't1_late');
+    document.body.appendChild(lateComment);
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(commentUi.mountCommentAction).toHaveBeenCalledTimes(1);
+    expect(commentUi.mountCommentAction).toHaveBeenCalledWith(lateComment);
+
+    manager.stop();
+  });
 });

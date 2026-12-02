@@ -7,7 +7,7 @@ import { PlatformAdapter } from '../adapter.interface';
 import { PlatformUI } from '../ui.interface';
 import { RedditAdapter, findThreadRoot } from './reddit.adapter';
 import { FEED_CONTAINER_SELECTOR, THREAD_MODAL_SELECTOR } from './reddit.selectors';
-import { countComments, FilterPipeline, MarkdownSerializer } from '../../core';
+import { countComments, FilterPipeline, MarkdownSerializer, ThreadDocument } from '../../core';
 
 export interface ClipboardService {
   writeText(text: string): Promise<void>;
@@ -22,6 +22,7 @@ export interface RedditUIOptions {
 
 const FEEDBACK_DURATION_MS = 2500;
 const BUTTON_CLASS = 'thread-to-llm-action';
+const COMMENT_BUTTON_CLASS = 'thread-to-llm-comment-action';
 const LABEL_CLASS = 'thread-to-llm-label';
 const INJECTED_DATA_KEY = 'threadToLlmInjected';
 
@@ -98,6 +99,125 @@ export class RedditUI implements PlatformUI {
     return button;
   }
 
+  public mountCommentAction(
+    commentElement: HTMLElement,
+    domRoot?: HTMLElement | Document | Element
+  ): HTMLElement | null {
+    if (!commentElement) {
+      return null;
+    }
+
+    if (
+      !commentElement.closest(THREAD_MODAL_SELECTOR) &&
+      commentElement.closest(FEED_CONTAINER_SELECTOR)
+    ) {
+      return null;
+    }
+
+    const actionRow = this.findOwnCommentElement(commentElement, 'shreddit-comment-action-row');
+    const fallbackContainer =
+      actionRow ??
+      this.findOwnCommentElement(
+        commentElement,
+        '[slot="actionRow"], [slot="action-row"], [slot="actions"]'
+      );
+
+    if (this.adapter.isOrphanedPrunedComment?.(commentElement, this.filterPipeline)) {
+      this.unmountCommentAction(commentElement);
+      return null;
+    }
+
+    const target = this.resolveCommentMountTarget(actionRow, fallbackContainer);
+    if (!target) {
+      return null;
+    }
+
+    const existingButton = this.findExistingCommentButton(commentElement, actionRow);
+    if (existingButton) {
+      this.insertAtAnchor(target.container, target.anchor, existingButton);
+      return null;
+    }
+
+    const button = this.createCommentActionButton(commentElement, target.anchor, domRoot);
+    this.insertAtAnchor(target.container, target.anchor, button);
+    return button;
+  }
+
+  public unmountCommentAction(commentElement: HTMLElement): void {
+    const actionRow = this.findOwnCommentElement(commentElement, 'shreddit-comment-action-row');
+    actionRow?.shadowRoot
+      ?.querySelectorAll<HTMLElement>(`.${COMMENT_BUTTON_CLASS}`)
+      .forEach((btn) => btn.remove());
+
+    commentElement
+      .querySelectorAll<HTMLElement>(`.${COMMENT_BUTTON_CLASS}`)
+      .forEach((btn) => {
+        if (btn.closest('shreddit-comment') === commentElement) {
+          btn.remove();
+        }
+      });
+  }
+
+  private resolveCommentMountTarget(
+    actionRow: HTMLElement | null,
+    fallbackContainer: HTMLElement | null
+  ): { container: HTMLElement; anchor: HTMLElement | null } | null {
+    if (actionRow?.shadowRoot) {
+      const overflowSlot = actionRow.shadowRoot.querySelector<HTMLElement>('slot[name="overflow"]');
+      const container =
+        overflowSlot?.parentElement ??
+        actionRow.shadowRoot.querySelector<HTMLElement>('.comment-actions > div') ??
+        actionRow.shadowRoot.querySelector<HTMLElement>('.comment-actions');
+      if (container) {
+        return { container, anchor: overflowSlot };
+      }
+    }
+
+    if (!fallbackContainer) {
+      return null;
+    }
+
+    const overflowTrigger = fallbackContainer.querySelector<HTMLElement>(
+      '#overflow-trigger, [aria-label="Open user actions"], shreddit-overflow-menu'
+    );
+    return { container: fallbackContainer, anchor: overflowTrigger };
+  }
+
+  private findExistingCommentButton(
+    commentElement: HTMLElement,
+    actionRow: HTMLElement | null
+  ): HTMLElement | null {
+    const shadowMatch = actionRow?.shadowRoot?.querySelector<HTMLElement>(`.${COMMENT_BUTTON_CLASS}`);
+    if (shadowMatch) {
+      return shadowMatch;
+    }
+    return this.findOwnCommentElement(commentElement, `.${COMMENT_BUTTON_CLASS}`);
+  }
+
+  private insertAtAnchor(
+    container: HTMLElement,
+    anchor: HTMLElement | null,
+    element: HTMLElement
+  ): void {
+    if (anchor && anchor.parentElement === container) {
+      if (anchor.nextElementSibling !== element) {
+        anchor.insertAdjacentElement('afterend', element);
+      }
+    } else if (element.parentElement !== container) {
+      container.appendChild(element);
+    }
+  }
+
+  private findOwnCommentElement(commentElement: HTMLElement, selector: string): HTMLElement | null {
+    const matches = commentElement.querySelectorAll<HTMLElement>(selector);
+    for (const el of matches) {
+      if (el.closest('shreddit-comment') === commentElement) {
+        return el;
+      }
+    }
+    return null;
+  }
+
   private findShareButton(postElement: HTMLElement): HTMLElement | null {
     // 1. Check for modern Reddit shreddit-post-share-button custom element
     const shredditShare = postElement.querySelector<HTMLElement>('shreddit-post-share-button');
@@ -138,17 +258,66 @@ export class RedditUI implements PlatformUI {
     shareButton?: HTMLElement | null,
     domRoot?: HTMLElement | Document | Element
   ): HTMLButtonElement {
+    return this.createPillButton({
+      className: BUTTON_CLASS,
+      ariaLabel: 'Copy thread for AI',
+      defaultLabel: 'Copy for AI',
+      anchorEl: shareButton,
+      compact: false,
+      onCopy: async () => {
+        const copiedCount = await this.executeCopy((root) => this.adapter.extract(root), postElement, domRoot);
+        return `Copied ${copiedCount} comments!`;
+      },
+      errorContext: 'Failed to copy thread for AI:',
+    });
+  }
+
+  private createCommentActionButton(
+    commentElement: HTMLElement,
+    anchorEl?: HTMLElement | null,
+    domRoot?: HTMLElement | Document | Element
+  ): HTMLButtonElement {
+    return this.createPillButton({
+      className: COMMENT_BUTTON_CLASS,
+      ariaLabel: 'Copy subthread for AI',
+      defaultLabel: 'Copy subthread',
+      anchorEl,
+      compact: true,
+      onCopy: async () => {
+        if (!this.adapter.extractSubtree) {
+          throw new Error('Adapter does not support subtree extraction');
+        }
+        const copiedCount = await this.executeCopy(
+          (root) => this.adapter.extractSubtree!(commentElement, root),
+          commentElement,
+          domRoot
+        );
+        return copiedCount === 1 ? 'Copied 1 comment!' : `Copied ${copiedCount} comments!`;
+      },
+      errorContext: 'Failed to copy comment subthread for AI:',
+    });
+  }
+
+  private createPillButton(config: {
+    className: string;
+    ariaLabel: string;
+    defaultLabel: string;
+    anchorEl?: HTMLElement | null;
+    compact: boolean;
+    onCopy: () => Promise<string>;
+    errorContext: string;
+  }): HTMLButtonElement {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = BUTTON_CLASS;
-    button.setAttribute('aria-label', 'Copy thread for AI');
+    button.className = config.className;
+    button.setAttribute('aria-label', config.ariaLabel);
 
-    // Spacing: match native action bar item spacing directly after Share button
+    // Spacing: match native action bar item spacing directly after anchor element
     let spacing = '8px';
-    if (typeof window !== 'undefined' && shareButton) {
-      const shareStyle = window.getComputedStyle(shareButton);
-      const ml = shareStyle.marginLeft;
-      const mr = shareStyle.marginRight;
+    if (typeof window !== 'undefined' && config.anchorEl) {
+      const anchorStyle = window.getComputedStyle(config.anchorEl);
+      const ml = anchorStyle.marginLeft;
+      const mr = anchorStyle.marginRight;
       if (ml && ml !== '0px' && ml !== 'normal') {
         spacing = ml;
       } else if (mr && mr !== '0px' && mr !== 'normal') {
@@ -162,8 +331,8 @@ export class RedditUI implements PlatformUI {
     button.style.alignItems = 'center';
     button.style.justifyContent = 'center';
     button.style.gap = '6px';
-    button.style.height = '32px';
-    button.style.padding = '0 12px';
+    button.style.height = config.compact ? 'var(--size-button-sm-h, 32px)' : '32px';
+    button.style.padding = config.compact ? '0 10px' : '0 12px';
     button.style.borderRadius = '9999px';
     button.style.fontSize = '12px';
     button.style.fontWeight = '600';
@@ -176,7 +345,7 @@ export class RedditUI implements PlatformUI {
     button.style.userSelect = 'none';
     button.style.transition = 'background-color 0.15s ease';
 
-    button.innerHTML = `${AI_ICON_SVG}<span class="${LABEL_CLASS}">Copy for AI</span>`;
+    button.innerHTML = `${AI_ICON_SVG}<span class="${LABEL_CLASS}">${config.defaultLabel}</span>`;
 
     // Inherit Reddit hover styling
     button.addEventListener('mouseenter', () => {
@@ -199,7 +368,7 @@ export class RedditUI implements PlatformUI {
       }
       labelEl.textContent = text;
       resetTimeoutId = setTimeout(() => {
-        labelEl.textContent = 'Copy for AI';
+        labelEl.textContent = config.defaultLabel;
         resetTimeoutId = null;
       }, FEEDBACK_DURATION_MS);
     };
@@ -209,10 +378,10 @@ export class RedditUI implements PlatformUI {
       event.stopPropagation();
 
       try {
-        const copiedCount = await this.executeExtractionAndCopy(postElement, domRoot);
-        setFeedback(`Copied ${copiedCount} comments!`);
+        const successMessage = await config.onCopy();
+        setFeedback(successMessage);
       } catch (error) {
-        console.error('[ThreadToLLM] Failed to copy thread for AI:', error);
+        console.error(`[ThreadToLLM] ${config.errorContext}`, error);
         setFeedback('Failed to copy');
       }
     });
@@ -220,13 +389,14 @@ export class RedditUI implements PlatformUI {
     return button;
   }
 
-  private async executeExtractionAndCopy(
-    postElement: HTMLElement,
+  private async executeCopy(
+    extractFn: (root: HTMLElement | Document | Element) => ThreadDocument,
+    targetElement: HTMLElement,
     domRoot?: HTMLElement | Document | Element
   ): Promise<number> {
-    const root = findThreadRoot(postElement, domRoot);
+    const root = findThreadRoot(targetElement, domRoot);
 
-    const rawDocument = this.adapter.extract(root);
+    const rawDocument = extractFn(root);
     const filteredDocument = this.filterPipeline.filter(rawDocument);
     const serializedMarkdown = this.serializer.serialize(filteredDocument);
 

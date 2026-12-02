@@ -12,4 +12,17 @@ export interface PlatformUI {
    * @returns The mounted action button element, or null if injection failed or already mounted.
    */
   mountAction(postElement: HTMLElement, domRoot?: HTMLElement | Document | Element): HTMLElement | null;
+
+  /**
+   * Mounts a comment-level Thread Action button into a hydrated comment element.
+   */
+  mountCommentAction?(
+    commentElement: HTMLElement,
+    domRoot?: HTMLElement | Document | Element
+  ): HTMLElement | null;
+
+  /**
+   * Removes any mounted comment-level Thread Action from commentElement.
+   */
+  unmountCommentAction?(commentElement: HTMLElement): void;
 }

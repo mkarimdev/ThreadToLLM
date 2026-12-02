@@ -511,4 +511,136 @@ describe('RedditUI', () => {
       expect(mockClipboard.writeText).not.toHaveBeenCalled();
     });
   });
+
+  describe('Seam 4: Comment Subtree Action & Micro-Feedback', () => {
+    function buildCommentThreadDom(): HTMLDivElement {
+      const root = document.createElement('div');
+      root.innerHTML = `
+        <shreddit-post id="t3_sub" post-title="Subtree Thread" author="op_user" permalink="/r/test/comments/sub">
+          <div slot="text-body"><p>Original post context.</p></div>
+        </shreddit-post>
+        <div id="comment-tree">
+          <shreddit-comment thingid="t1_alive" author="alice" score="5" depth="0">
+            <div slot="comment"><p>Alive parent</p></div>
+            <div slot="actionRow">
+              <shreddit-comment-action-row slot="actionRow"></shreddit-comment-action-row>
+            </div>
+            <shreddit-comment thingid="t1_leaf" author="bob" score="2" depth="1">
+              <div slot="comment"><p>Leaf reply</p></div>
+              <div slot="actionRow">
+                <shreddit-comment-action-row slot="actionRow"></shreddit-comment-action-row>
+              </div>
+            </shreddit-comment>
+          </shreddit-comment>
+          <shreddit-comment thingid="t1_dead_leaf" author="[deleted]" deleted="true" score="0" depth="0">
+            <div slot="comment"><p>[deleted]</p></div>
+            <div slot="actionRow">
+              <shreddit-comment-action-row slot="actionRow"></shreddit-comment-action-row>
+            </div>
+          </shreddit-comment>
+          <shreddit-comment thingid="t1_bot_leaf" author="AutoModerator" score="1" depth="0">
+            <div slot="comment"><p>Bot message</p></div>
+            <div slot="actionRow">
+              <shreddit-comment-action-row slot="actionRow"></shreddit-comment-action-row>
+            </div>
+          </shreddit-comment>
+          <shreddit-comment thingid="t1_deleted_with_child" author="[deleted]" deleted="true" score="1" depth="0">
+            <div slot="comment"><p>[deleted]</p></div>
+            <div slot="actionRow">
+              <shreddit-comment-action-row slot="actionRow"></shreddit-comment-action-row>
+            </div>
+            <shreddit-comment thingid="t1_surviving" author="carol" score="4" depth="1">
+              <div slot="comment"><p>Surviving human reply</p></div>
+              <div slot="actionRow">
+                <shreddit-comment-action-row slot="actionRow"></shreddit-comment-action-row>
+              </div>
+            </shreddit-comment>
+          </shreddit-comment>
+        </div>
+      `;
+
+      // Attach realistic shadowRoot with named slots on the first comment's action row
+      const aliveRow = root.querySelector('shreddit-comment[thingid="t1_alive"] shreddit-comment-action-row')!;
+      const shadow = aliveRow.attachShadow({ mode: 'open' });
+      shadow.innerHTML = `
+        <div class="comment-actions flex items-center max-h-2xl">
+          <div class="flex items-center max-h-2xl shrink">
+            <slot name="comment-reply"></slot>
+            <slot name="comment-share"></slot>
+            <slot name="overflow"></slot>
+          </div>
+        </div>
+      `;
+
+      return root;
+    }
+
+    it('mounts "Copy subthread" inside shadowRoot after slot[name="overflow"] and is idempotent', () => {
+      const root = buildCommentThreadDom();
+      const aliveComment = root.querySelector('shreddit-comment[thingid="t1_alive"]') as HTMLElement;
+      const ui = new RedditUI();
+
+      const btn = ui.mountCommentAction(aliveComment, root);
+      expect(btn).not.toBeNull();
+      expect(btn?.querySelector('.thread-to-llm-label')?.textContent).toBe('Copy subthread');
+
+      const actionRow = aliveComment.querySelector('shreddit-comment-action-row')!;
+      const overflowSlot = actionRow.shadowRoot!.querySelector('slot[name="overflow"]')!;
+      expect(overflowSlot.nextElementSibling).toBe(btn);
+
+      // Idempotent second call
+      expect(ui.mountCommentAction(aliveComment, root)).toBeNull();
+      expect(actionRow.shadowRoot!.querySelectorAll('.thread-to-llm-comment-action')).toHaveLength(1);
+    });
+
+    it('hides the button on dead leaf comments but shows it on deleted parents with surviving replies', () => {
+      const root = buildCommentThreadDom();
+      const ui = new RedditUI();
+
+      const deadLeaf = root.querySelector('shreddit-comment[thingid="t1_dead_leaf"]') as HTMLElement;
+      const botLeaf = root.querySelector('shreddit-comment[thingid="t1_bot_leaf"]') as HTMLElement;
+      const deletedWithChild = root.querySelector('shreddit-comment[thingid="t1_deleted_with_child"]') as HTMLElement;
+
+      expect(ui.mountCommentAction(deadLeaf, root)).toBeNull();
+      expect(ui.mountCommentAction(botLeaf, root)).toBeNull();
+      expect(ui.mountCommentAction(deletedWithChild, root)).not.toBeNull();
+    });
+
+    it('copies subtree markdown and displays accurate post-filter micro-feedback counts', async () => {
+      const root = buildCommentThreadDom();
+      const mockClipboard = { writeText: vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined) };
+      const ui = new RedditUI({ clipboard: mockClipboard });
+
+      const aliveComment = root.querySelector('shreddit-comment[thingid="t1_alive"]') as HTMLElement;
+      const leafComment = root.querySelector('shreddit-comment[thingid="t1_leaf"]') as HTMLElement;
+
+      const parentBtn = ui.mountCommentAction(aliveComment, root)!;
+      const leafBtn = ui.mountCommentAction(leafComment, root)!;
+
+      parentBtn.click();
+      await vi.waitFor(() =>
+        expect(parentBtn.querySelector('.thread-to-llm-label')?.textContent).toBe(
+          'Copied 2 comments!'
+        )
+      );
+
+      const parentMd = mockClipboard.writeText.mock.calls[0][0];
+      expect(parentMd).toContain('scope: comment-subtree');
+      expect(parentMd).toContain('Original post context.');
+      expect(parentMd).toContain('- **[+5] alice**: Alive parent');
+      expect(parentMd).toContain('  - **[+2] bob**: Leaf reply');
+      expect(parentMd).not.toContain('Surviving human reply');
+
+      leafBtn.click();
+      await vi.waitFor(() =>
+        expect(leafBtn.querySelector('.thread-to-llm-label')?.textContent).toBe(
+          'Copied 1 comment!'
+        )
+      );
+
+      const leafMd = mockClipboard.writeText.mock.calls[1][0];
+      expect(leafMd).toContain('- **[+2] bob**: Leaf reply');
+      expect(leafMd).not.toContain('Alive parent');
+    });
+  });
 });
