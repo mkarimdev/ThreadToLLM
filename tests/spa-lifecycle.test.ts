@@ -249,4 +249,46 @@ describe('SPA Lifecycle Manager Seam (SPALifecycleManager)', () => {
 
     manager.stop();
   });
+
+  it('relocates comment action into shreddit-comment-action-row.shadowRoot when shadowRoot attaches after start()', async () => {
+    const post = document.createElement('shreddit-post');
+    const comment = document.createElement('shreddit-comment');
+    comment.setAttribute('thingid', 't1_late_shadow');
+    comment.setAttribute('author', 'alice');
+    comment.innerHTML = `
+      <div slot="comment"><p>Hello world</p></div>
+      <div slot="actionRow">
+        <shreddit-comment-action-row slot="actionRow"></shreddit-comment-action-row>
+      </div>
+    `;
+    document.body.appendChild(post);
+    document.body.appendChild(comment);
+
+    const manager = new SPALifecycleManager({ root: document.body });
+    manager.start();
+
+    const actionRow = comment.querySelector('shreddit-comment-action-row')!;
+    expect(actionRow.querySelector('.thread-to-llm-comment-action')).not.toBeNull();
+
+    // Simulate Reddit Lit custom element upgrading and attaching shadowRoot after document_idle
+    const shadow = actionRow.attachShadow({ mode: 'open' });
+    shadow.innerHTML = `
+      <div class="comment-actions flex items-center max-h-2xl">
+        <div class="flex items-center max-h-2xl shrink">
+          <slot name="comment-reply"></slot>
+          <slot name="overflow"></slot>
+        </div>
+      </div>
+    `;
+
+    await vi.waitFor(
+      () => {
+        expect(shadow.querySelector('.thread-to-llm-comment-action')).not.toBeNull();
+      },
+      { timeout: 1000 }
+    );
+    expect(actionRow.querySelector('.thread-to-llm-comment-action')).toBeNull();
+
+    manager.stop();
+  });
 });

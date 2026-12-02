@@ -15,6 +15,8 @@ const ACTION_BAR_SELECTORS = 'shreddit-post-action-bar, [slot="action-bar"], shr
 const COMMENT_ACTION_ROW_SELECTORS = 'shreddit-comment-action-row, [slot="actionRow"]';
 const ACTION_BUTTON_SELECTOR = '.thread-to-llm-action';
 const COMMENT_BUTTON_SELECTOR = '.thread-to-llm-comment-action';
+const SHADOW_RETRY_INTERVAL_MS = 50;
+const MAX_SHADOW_RETRY_ATTEMPTS = 20;
 
 export class SPALifecycleManager {
   private readonly ui: PlatformUI;
@@ -22,6 +24,8 @@ export class SPALifecycleManager {
   private observer: MutationObserver | null = null;
   private lastUrl: string = '';
   private onPopStateBound: (() => void) | null = null;
+  private shadowRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private shadowRetryAttempts: number = 0;
 
   constructor(options?: SPALifecycleOptions) {
     this.ui = options?.ui ?? new RedditUI();
@@ -65,6 +69,12 @@ export class SPALifecycleManager {
       window.removeEventListener('popstate', this.onPopStateBound);
       this.onPopStateBound = null;
     }
+
+    if (this.shadowRetryTimer !== null) {
+      clearTimeout(this.shadowRetryTimer);
+      this.shadowRetryTimer = null;
+    }
+    this.shadowRetryAttempts = 0;
   }
 
   public injectAll(): number {
@@ -107,9 +117,30 @@ export class SPALifecycleManager {
           injectedCount++;
         }
       });
+
+      this.schedulePendingShadowUpgrade(elementRoot);
     }
 
     return injectedCount;
+  }
+
+  private schedulePendingShadowUpgrade(elementRoot: Element | Document): void {
+    const rows = Array.from(elementRoot.querySelectorAll('shreddit-comment-action-row'));
+    const hasPendingShadow = rows.some((row) => !row.shadowRoot);
+    if (!hasPendingShadow) {
+      this.shadowRetryAttempts = 0;
+      return;
+    }
+
+    if (this.shadowRetryTimer !== null || this.shadowRetryAttempts >= MAX_SHADOW_RETRY_ATTEMPTS) {
+      return;
+    }
+
+    this.shadowRetryAttempts++;
+    this.shadowRetryTimer = setTimeout(() => {
+      this.shadowRetryTimer = null;
+      this.injectAll();
+    }, SHADOW_RETRY_INTERVAL_MS);
   }
 
   private handleMutations(mutations: MutationRecord[]): void {
@@ -186,6 +217,10 @@ export class SPALifecycleManager {
           }
         }
       }
+    }
+
+    if (this.ui.mountCommentAction && 'querySelectorAll' in this.root) {
+      this.schedulePendingShadowUpgrade(this.root as Element | Document);
     }
   }
 
