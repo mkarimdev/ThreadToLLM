@@ -4,7 +4,7 @@
 
 ### Issue tracker
 
-GitHub issues tracked via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+GitHub issues tracked via the `gh` CLI; read `docs/agents/issue-tracker.md` before creating, commenting on, or closing issues (use `--body-file .scratch/...` on Windows).
 
 ### Triage labels
 
@@ -32,7 +32,7 @@ Coding standards and review rules live in `CODING_STANDARDS.md`.
 
 ### Live host verification
 
-Reddit blocks server-side fetches (HTTP 403 / bot-check). Verify DOM extraction against the representative fixtures in `tests/fixtures/`, not live threads; new rich-text fixtures must include the host's nested content wrappers.
+Reddit blocks server-side fetches (HTTP 403 / bot-check). Verify DOM extraction in tests against `tests/fixtures/` (new rich-text fixtures must include the host's nested content wrappers); use `chrome-devtools-mcp` against a local browser when inspecting live Reddit DOM to verify selectors or update fixtures.
 
 ### Git workflow
 

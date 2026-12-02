@@ -11,3 +11,7 @@ Put throwaway repro tests in `.scratch/` (gitignored) and delete them after the 
 ## Inspecting git history
 
 Use `git show -s --format='%h %s%n%b' <hash>` to read a specific commit's message. `git log <hash1> <hash2>` lists every commit reachable from those hashes, not just those two.
+
+## Windows PowerShell search
+
+Use `Get-ChildItem ... | Select-String -Pattern "..."` instead of `rg` or `grep` (not installed in default Windows PATH).
