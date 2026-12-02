@@ -907,5 +907,42 @@ describe('RedditAdapter', () => {
       const otherDoc = adapter.extractSubtree(otherEl, container);
       expect(otherDoc.metadata.isPartiallyLoaded).toBe(true);
     });
+
+    it('includes the root/parent ancestor chain when targeting a nested comment and excludes siblings', () => {
+      const container = document.createElement('div');
+      container.innerHTML = `
+        <shreddit-post id="t3_reset" post-title="GEMINI RESET" author="Natchannnn" permalink="/r/test/comments/reset">
+          <div slot="text-body"><p>Quota rotating.</p></div>
+        </shreddit-post>
+        <div id="comment-tree">
+          <shreddit-comment thingid="t1_root_avocado" author="AvocadoJaded8829" score="47" depth="0">
+            <div slot="comment"><p>It feels like the limit is depleting way faster though.</p></div>
+            <shreddit-comment thingid="t1_sibling_colorless" author="co-lor-less" score="11" depth="1">
+              <div slot="comment"><p>It does, it genuinely vanish in an heartbeat...</p></div>
+            </shreddit-comment>
+            <shreddit-comment thingid="t1_target_bluesea" author="Blue-Sea2255" score="9" depth="1">
+              <div slot="comment"><p>No me too. It feels like there is a hole somewhere.</p></div>
+              <shreddit-comment thingid="t1_reply_nobonus" author="NoBonus6969" score="8" depth="2">
+                <div slot="comment"><p>They are just playing GTA.</p></div>
+              </shreddit-comment>
+            </shreddit-comment>
+          </shreddit-comment>
+        </div>
+      `;
+
+      const targetEl = container.querySelector('shreddit-comment[thingid="t1_target_bluesea"]')!;
+      const doc = adapter.extractSubtree(targetEl, container);
+
+      expect(doc.metadata.extractedCount).toBe(3);
+      expect(doc.comments).toHaveLength(1);
+      expect(doc.comments[0].id).toBe('t1_root_avocado');
+      expect(doc.comments[0].depth).toBe(0);
+      expect(doc.comments[0].replies).toHaveLength(1);
+      expect(doc.comments[0].replies[0].id).toBe('t1_target_bluesea');
+      expect(doc.comments[0].replies[0].depth).toBe(1);
+      expect(doc.comments[0].replies[0].replies).toHaveLength(1);
+      expect(doc.comments[0].replies[0].replies[0].id).toBe('t1_reply_nobonus');
+      expect(doc.comments[0].replies[0].replies[0].depth).toBe(2);
+    });
   });
 });

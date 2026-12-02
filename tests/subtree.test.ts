@@ -71,20 +71,43 @@ function createSampleThread(): ThreadDocument {
 }
 
 describe('extractCommentSubtree', () => {
-  it('slices a nested comment subtree, normalizes depths to 0, retains full OP, and marks scope', () => {
+  it('retains the linear ancestor chain from root to target, prunes siblings, and preserves OP context', () => {
     const doc = createSampleThread();
     const subtree = extractCommentSubtree(doc, 't1_child1');
 
     expect(subtree).not.toBeNull();
     expect(subtree!.originalPost).toEqual(doc.originalPost);
     expect(subtree!.metadata.scope).toBe('comment-subtree');
-    expect(subtree!.metadata.extractedCount).toBe(2);
+    expect(subtree!.metadata.extractedCount).toBe(3);
     expect(subtree!.comments).toHaveLength(1);
-    expect(subtree!.comments[0].id).toBe('t1_child1');
-    expect(subtree!.comments[0].depth).toBe(0);
+
+    const root = subtree!.comments[0];
+    expect(root.id).toBe('t1_root1');
+    expect(root.depth).toBe(0);
+    expect(root.replies).toHaveLength(1);
+
+    const target = root.replies[0];
+    expect(target.id).toBe('t1_child1');
+    expect(target.depth).toBe(1);
+    expect(target.replies).toHaveLength(1);
+
+    const grandchild = target.replies[0];
+    expect(grandchild.id).toBe('t1_grandchild1');
+    expect(grandchild.depth).toBe(2);
+  });
+
+  it('retains a multi-level linear ancestor chain when targeting a deeper comment', () => {
+    const doc = createSampleThread();
+    const subtree = extractCommentSubtree(doc, 't1_grandchild1');
+
+    expect(subtree).not.toBeNull();
+    expect(subtree!.metadata.extractedCount).toBe(3);
+    expect(subtree!.comments).toHaveLength(1);
+    expect(subtree!.comments[0].id).toBe('t1_root1');
     expect(subtree!.comments[0].replies).toHaveLength(1);
-    expect(subtree!.comments[0].replies[0].id).toBe('t1_grandchild1');
-    expect(subtree!.comments[0].replies[0].depth).toBe(1);
+    expect(subtree!.comments[0].replies[0].id).toBe('t1_child1');
+    expect(subtree!.comments[0].replies[0].replies).toHaveLength(1);
+    expect(subtree!.comments[0].replies[0].replies[0].id).toBe('t1_grandchild1');
   });
 
   it('returns null when the target commentId does not exist', () => {
@@ -104,20 +127,21 @@ describe('extractCommentSubtree', () => {
     expect(subtreeMd).toContain('scope: comment-subtree');
     expect(subtreeMd).toContain('# How to debug memory leaks');
     expect(subtreeMd).toContain('Looking for practical profiling tips.');
-    expect(subtreeMd).toContain('- **[+7] bob**: Nested target comment');
-    expect(subtreeMd).toContain('  - **[+3] op_user (OP)**: Thanks, that helped!');
-    expect(subtreeMd).not.toContain('Top-level comment 1');
+    expect(subtreeMd).toContain('- **[+10] alice**: Top-level comment 1');
+    expect(subtreeMd).toContain('  - **[+7] bob**: Nested target comment');
+    expect(subtreeMd).toContain('    - **[+3] op_user (OP)**: Thanks, that helped!');
     expect(subtreeMd).not.toContain('Unrelated sibling branch');
     expect(subtreeMd).not.toContain('Top-level comment 2');
   });
 
-  it('applies FilterPipeline maxDepth relative to the normalized subtree root', () => {
+  it('applies FilterPipeline maxDepth from the retained root ancestor', () => {
     const doc = createSampleThread();
     const subtree = extractCommentSubtree(doc, 't1_child1')!;
-    const filtered = new FilterPipeline({ maxDepth: 1 }).filter(subtree);
+    const filtered = new FilterPipeline({ maxDepth: 2 }).filter(subtree);
 
     expect(filtered.comments).toHaveLength(1);
-    expect(filtered.comments[0].id).toBe('t1_child1');
-    expect(filtered.comments[0].replies).toHaveLength(0);
+    expect(filtered.comments[0].id).toBe('t1_root1');
+    expect(filtered.comments[0].replies[0].id).toBe('t1_child1');
+    expect(filtered.comments[0].replies[0].replies).toHaveLength(0);
   });
 });
