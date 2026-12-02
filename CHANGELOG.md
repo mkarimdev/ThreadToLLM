@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-02
+
+### Added
+- **core**: include linear ancestor chain in comment subtree (#29) (72eb9ce)
+- **ui**: support copying comment subtrees (#27) (b5acab0)
+
+### Fixed
+- **adapter**: detect a[slot=more-comments-permalink] and camelCase comment slots (#28) (7786898)
+- **ui**: scope comment action to non-leaf subtrees and lazy scroll hydration (#27) (205ab3a)
+- **ui**: relocate comment action after shadowRoot upgrades (#27) (31c95ac)
+
+### Maintenance
+- **agents**: sharpen code-review and PowerShell search pointers (5ee7865)
+- **reddit,test**: centralize comment slot selectors and disable vitest isolation (e123419)
+- **agents**: apply retro improvements for Shadow DOM, gh CLI, and live DOM (d61bf6f)
+
 ## [0.1.4] - 2026-11-19
 
 ### Added
