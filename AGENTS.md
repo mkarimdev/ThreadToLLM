@@ -24,7 +24,7 @@ Deliberately disabled or reversed features and why: `docs/agents/decision-histor
 
 ### Agent workflow
 
-Diagnostic harnesses, reviewing uncommitted work, and git-history inspection: `docs/agents/agent-workflow.md`.
+Diagnostic harnesses, reviewing uncommitted work, PowerShell search, and git-history inspection: `docs/agents/agent-workflow.md`.
 
 ### Coding standards
 
@@ -37,6 +37,6 @@ Reddit blocks server-side fetches (HTTP 403 / bot-check). Verify DOM extraction 
 ### Git workflow
 
 - Linear trunk on `master`.
-- Push to `origin master` upon completing each ticket once TDD passes and code review is clean.
+- Run `code-review` (see `docs/agents/agent-workflow.md` for uncommitted diffs) and `npm run check` before committing, then push to `origin master` upon completing each ticket.
 - Reference ticket in commit messages (`#<n>`).
 
